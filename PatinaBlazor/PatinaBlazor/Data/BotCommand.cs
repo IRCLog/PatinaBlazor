@@ -8,5 +8,6 @@ public record BotCommand(
     string Source,
     string MessageId,
     string? Channel = null,
-    string? Target = null
+    string? Target = null,
+    string? Network = null
 );

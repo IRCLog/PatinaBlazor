@@ -128,6 +128,7 @@ The hub sends commands to the primary bot for a channel using the `ReceiveComman
 | `user` | string | Username of the web app user who sent the command. |
 | `message` | string | The text to send to the channel. |
 | `channel` | string | The channel the message should be sent to. |
+| `network` | string | The IRC network the channel belongs to (same value as `network` on events logged via `LogEvent`). Required on every `MESSAGE`. |
 | `target` | string \| null | Optional target user (for future directed commands). |
 | `timestamp` | string (ISO 8601 UTC) | When the command was issued. |
 | `source` | string | Always `"silzell.net"`. Identifies the origin. |

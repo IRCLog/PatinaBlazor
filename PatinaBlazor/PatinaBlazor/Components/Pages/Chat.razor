@@ -317,7 +317,8 @@
             Timestamp: DateTime.UtcNow,
             Source: "silzell.net",
             MessageId: Guid.NewGuid().ToString(),
-            Channel: selectedChannel
+            Channel: selectedChannel,
+            Network: selectedNetwork
         );
 
         await BotService.SendCommandAsync(selectedNetwork!, selectedChannel!, command);
