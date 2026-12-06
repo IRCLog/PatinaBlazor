@@ -114,7 +114,10 @@
 
         events = await IrcEventService.GetRecentEventsAsync(InitialLoad, selectedNetwork, selectedChannel);
         if (RendererInfo.IsInteractive && !_disposed)
+        {
             Notifier.OnEventLogged += OnNewEvent;
+            Notifier.LogDiagnostic(IrcChatNotifier.ChatSubscribe);
+        }
 
         if (AuthenticationStateTask != null)
         {
@@ -307,7 +310,7 @@
             User = _currentUsername,
             Timestamp = command.Timestamp,
             CreatedDate = command.Timestamp
-        });
+        }, IrcChatNotifier.WebPublish);
 
         _messageInput = string.Empty;
     }

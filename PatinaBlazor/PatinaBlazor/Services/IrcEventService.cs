@@ -19,12 +19,21 @@ public class IrcEventService : IIrcEventService
         _notifier = notifier;
     }
 
-    public async Task<IrcEvent> LogEventAsync(IrcEvent ircEvent)
+    public async Task<IrcEvent> LogEventAsync(IrcEvent ircEvent, string? diagnosticPoint = null)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        context.IrcEvents.Add(ircEvent);
-        await context.SaveChangesAsync();
-        _notifier.Notify(ircEvent);
+        try
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            context.IrcEvents.Add(ircEvent);
+            await context.SaveChangesAsync();
+        }
+        catch (Exception exception) when (diagnosticPoint is not null)
+        {
+            _notifier.LogDiagnostic(diagnosticPoint, $"Database operation failed ({exception.GetType().Name})");
+            throw;
+        }
+
+        _notifier.Notify(ircEvent, diagnosticPoint);
         return ircEvent;
     }
 

@@ -1,0 +1,114 @@
+@using System.Xml
+@using System.Xml.Linq
+@using Microsoft.EntityFrameworkCore
+@using PatinaBlazor.Data
+@using PatinaBlazor.Services
+@inject IDbContextFactory<ApplicationDbContext> ContextFactory
+@inject IrcChatNotifier Notifier
+@inject ILogger<IrcDiagnosticsPanel> Logger
+
+<MudPaper Elevation="2" Class="pa-4 mb-6">
+    <div class="d-flex justify-space-between align-center">
+        <MudText Typo="Typo.h6">IRC Diagnostics</MudText>
+        <MudButton Variant="Variant.Outlined" OnClick="RefreshAsync" Disabled="_loading">Refresh diagnostics</MudButton>
+    </div>
+    <MudText>Current process ID @(Environment.ProcessId) · Notifier hash @Notifier.InstanceHash</MudText>
+
+    @if (_loadFailed)
+    {
+        <MudAlert Severity="Severity.Error">Could not load the IRC diagnostics from the SQL log.</MudAlert>
+    }
+    else if (_loading)
+    {
+        <MudText>Loading diagnostics…</MudText>
+    }
+    else if (_entries.Count == 0)
+    {
+        <MudText>No IRC diagnostic entries yet.</MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Hover="true" Elevation="0" Style="overflow-x:auto">
+            <thead>
+                <tr>
+                    <th>Time (Central)</th>
+                    <th>Point</th>
+                    <th>Process ID</th>
+                    <th>Notifier hash</th>
+                    <th>Subscribers</th>
+                    <th>Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in _entries)
+                {
+                    <tr>
+                        <td>@entry.Time.ToString("yyyy-MM-dd HH:mm:ss.fff")</td>
+                        <td>@entry.Point</td>
+                        <td>@entry.ProcessId</td>
+                        <td>@entry.NotifierHash</td>
+                        <td>@entry.SubscriberCount</td>
+                        <td>@entry.Reason</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    private IReadOnlyList<DiagnosticEntry> _entries = [];
+    private bool _loading;
+    private bool _loadFailed;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _loading = true;
+        _loadFailed = false;
+        try
+        {
+            await using var db = await ContextFactory.CreateDbContextAsync();
+            var rows = await db.AppLogs
+                .Where(entry => entry.EventCategory == IrcChatNotifier.DiagnosticCategory)
+                .OrderByDescending(entry => entry.TimeStamp)
+                .ThenByDescending(entry => entry.Id)
+                .Take(50)
+                .Select(entry => new { entry.TimeStamp, entry.Properties })
+                .ToListAsync();
+
+            _entries = rows.Select(row => ParseEntry(row.TimeStamp, row.Properties)).ToList();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Failed to load IRC diagnostics from the SQL log");
+            _loadFailed = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static DiagnosticEntry ParseEntry(DateTime timestamp, string? properties)
+    {
+        var time = TimeZoneInfo.ConvertTimeFromUtc(timestamp, AppLogEntry.CentralZone);
+        try
+        {
+            var xml = XElement.Parse(properties ?? "<properties />");
+            string? Read(string key) =>
+                xml.Elements("property").FirstOrDefault(element => (string?)element.Attribute("key") == key)?.Value;
+
+            return new DiagnosticEntry(time, Read("Point"), Read("ProcessId"), Read("NotifierHash"),
+                Read("SubscriberCount"), Read("Reason"));
+        }
+        catch (XmlException)
+        {
+            return new DiagnosticEntry(time, null, null, null, null, "Diagnostic fields unavailable");
+        }
+    }
+
+    private sealed record DiagnosticEntry(DateTime Time, string? Point, string? ProcessId, string? NotifierHash,
+        string? SubscriberCount, string? Reason);
+}

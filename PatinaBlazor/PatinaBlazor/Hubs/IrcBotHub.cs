@@ -11,11 +11,15 @@ public class IrcBotHub : Hub
     private readonly IrcApiSettings _apiSettings;
     private readonly IrcBotService _botService;
 
-    public IrcBotHub(IIrcEventService ircEventService, IOptions<IrcApiSettings> apiSettings, IrcBotService botService)
+    private readonly IrcChatNotifier _notifier;
+
+    public IrcBotHub(IIrcEventService ircEventService, IOptions<IrcApiSettings> apiSettings, IrcBotService botService,
+        IrcChatNotifier notifier)
     {
         _ircEventService = ircEventService;
         _apiSettings = apiSettings.Value;
         _botService = botService;
+        _notifier = notifier;
     }
 
     public override async Task OnConnectedAsync()
@@ -67,8 +71,11 @@ public class IrcBotHub : Hub
     /// </summary>
     public async Task<int> LogEvent(IrcEventRequest request)
     {
-        if (!Enum.TryParse<ChatAction>(request.Action, ignoreCase: true, out var chatAction))
-            throw new HubException($"Invalid action: {request.Action}");
+        if (request is null || !Enum.TryParse<ChatAction>(request.Action, ignoreCase: true, out var chatAction))
+        {
+            _notifier.LogDiagnostic(IrcChatNotifier.HubPublish, "Invalid or missing IRC action");
+            throw new HubException($"Invalid action: {request?.Action}");
+        }
 
         var ircEvent = new IrcEvent
         {
@@ -82,7 +89,7 @@ public class IrcBotHub : Hub
             User = request.User
         };
 
-        var result = await _ircEventService.LogEventAsync(ircEvent);
+        var result = await _ircEventService.LogEventAsync(ircEvent, IrcChatNotifier.HubPublish);
         return result.Id;
     }
 }

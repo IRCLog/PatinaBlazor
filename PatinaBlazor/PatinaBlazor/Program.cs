@@ -54,19 +54,11 @@ logColumnOptions.AdditionalColumns = new List<SqlColumn>
 builder.Host.UseSerilog((context, loggerConfiguration) =>
 {
     loggerConfiguration
-        // Information is the permissive floor here - the actual gate is the Filter below.
-        // Serilog's LogEventLevel is a fixed, non-extensible enum (no room for a level
-        // between Information and Error), so "log Error and above, plus a Security
-        // category regardless of its own level" is expressed as a filter predicate instead
-        // of a level: drop anything below Error unless it carries an EventCategory=Security
-        // property (see Services/SecurityLoggerExtensions.cs's LogSecurityInformation/
-        // LogSecurityWarning, used for account events - logins, registrations, password
-        // resets, email confirmations). Everything else (routine LogicUnit/framework
-        // Information/Warning noise) stays suppressed exactly as before.
+        // Keep errors and the explicit security and IRC diagnostic categories.
         .MinimumLevel.Information()
         .Filter.ByExcluding(evt =>
             evt.Level < LogEventLevel.Error &&
-            !(evt.Properties.TryGetValue("EventCategory", out var category) && category is ScalarValue { Value: "Security" }))
+            !(evt.Properties.TryGetValue("EventCategory", out var category) && category is ScalarValue { Value: "Security" or IrcChatNotifier.DiagnosticCategory }))
         .Enrich.FromLogContext()
         .WriteTo.Console()
         .WriteTo.MSSqlServer(

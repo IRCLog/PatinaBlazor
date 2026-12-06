@@ -30,6 +30,37 @@ public class LiveChatTests(WebAppFixture fixture)
         foreach (var tab in new[] { older, newer })
             await Assertions.Expect(tab.Locator("#chatArea")).ToContainTextAsync("visible in both tabs");
 
+        await newer.Locator(".mirc-input").FillAsync("visible from the web");
+        await newer.Locator(".mirc-input").PressAsync("Enter");
+        await Assertions.Expect(older.Locator("#chatArea")).ToContainTextAsync("visible from the web");
+
+        var stats = await context.NewPageAsync();
+        await stats.GotoAsync($"{fixture.BaseUrl}/chat/stats");
+        var current = stats.GetByText("Current process ID", new() { Exact = false });
+        await Assertions.Expect(current).ToBeVisibleAsync();
+        var identity = (await current.InnerTextAsync()).Split(' ');
+        var refresh = stats.GetByRole(AriaRole.Button, new() { Name = "Refresh diagnostics" });
+        var rows = stats.GetByRole(AriaRole.Row);
+
+        // The SQL sink batches writes, so refresh until the publication rows are available.
+        await Assertions.Expect(refresh).ToBeEnabledAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        var webRow = rows.Filter(new() { HasText = "Web publish" });
+        while (await webRow.CountAsync() == 0 && DateTime.UtcNow < deadline)
+        {
+            await refresh.ClickAsync();
+            await Assertions.Expect(refresh).ToBeEnabledAsync();
+            await Task.Delay(250);
+        }
+
+        foreach (var point in new[] { "Chat subscribe", "LogEvent publish", "Web publish" })
+        {
+            var latest = rows.Filter(new() { HasText = point }).First.GetByRole(AriaRole.Cell);
+            await Assertions.Expect(latest.Nth(2)).ToHaveTextAsync(identity[3]);
+            await Assertions.Expect(latest.Nth(3)).ToHaveTextAsync(identity[^1]);
+            await Assertions.Expect(latest.Nth(4)).ToHaveTextAsync("2");
+        }
+
         await older.GotoAsync(fixture.BaseUrl);
         await PublishAsync(older, network, "visible after older tab leaves");
         await Assertions.Expect(newer.Locator("#chatArea")).ToContainTextAsync("visible after older tab leaves");
