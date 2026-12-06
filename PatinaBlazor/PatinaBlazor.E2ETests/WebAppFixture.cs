@@ -93,6 +93,7 @@ namespace PatinaBlazor.E2ETests
                     {
                         ["ASPNETCORE_ENVIRONMENT"] = "Development",
                         ["ASPNETCORE_URLS"] = BaseUrl,
+                        ["IrcApi__ApiKeys__0"] = "e2e-chat-key",
                         ["ConnectionStrings__SqlServerConnection"] = _dbContainer.GetConnectionString(),
                         // Mailpit needs no real SMTP credentials - SmtpEmailSender still
                         // requires non-empty values, so placeholders are used, same as this
