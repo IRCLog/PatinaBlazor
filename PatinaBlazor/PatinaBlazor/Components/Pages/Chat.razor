@@ -148,16 +148,26 @@
         }
     }
 
+    // SQL Server's chat queries ignore casing and trailing spaces in network and channel names.
+    private static bool MatchesChatName(string? left, string? right) =>
+        string.Equals(left?.TrimEnd(' '), right?.TrimEnd(' '), StringComparison.OrdinalIgnoreCase);
+
     private async void OnNewEvent(IrcEvent evt)
     {
+        var deliveryLogged = false;
         try
         {
             await InvokeAsync(async () =>
             {
-                if (_disposed || (!string.IsNullOrEmpty(selectedNetwork) && evt.Network != selectedNetwork))
+                if (_disposed || (!string.IsNullOrEmpty(selectedNetwork) && !MatchesChatName(evt.Network, selectedNetwork)))
+                {
+                    Notifier.LogChatDelivery(evt, selectedNetwork, selectedChannel, added: false,
+                        _disposed ? "Component disposed" : "Network does not match selection");
+                    deliveryLogged = true;
                     return;
+                }
 
-                bool isActiveChannel = string.IsNullOrEmpty(selectedChannel) || evt.Channel == selectedChannel;
+                bool isActiveChannel = string.IsNullOrEmpty(selectedChannel) || MatchesChatName(evt.Channel, selectedChannel);
 
                 if (isActiveChannel)
                 {
@@ -166,13 +176,20 @@
                         events.RemoveAt(0);
                 }
 
+                Notifier.LogChatDelivery(evt, selectedNetwork, selectedChannel, isActiveChannel,
+                    isActiveChannel ? null : "Channel does not match selection");
+                deliveryLogged = true;
+
                 // Refresh channel list if we see a new channel
-                if (evt.Channel != null && !channels.Contains(evt.Channel))
+                if (evt.Channel != null && !channels.Any(channel => MatchesChatName(channel, evt.Channel)))
                     channels = await IrcEventService.GetChannelsAsync(selectedNetwork ?? evt.Network);
 
                 // Flag channel as unread if it's not the currently selected channel
                 if (evt.Channel != null && !isActiveChannel)
-                    unreadChannels.Add((evt.Network, evt.Channel));
+                {
+                    var channel = channels.FirstOrDefault(name => MatchesChatName(name, evt.Channel)) ?? evt.Channel;
+                    unreadChannels.Add((selectedNetwork ?? evt.Network, channel));
+                }
 
                 StateHasChanged();
                 if (isActiveChannel)
@@ -181,10 +198,15 @@
         }
         catch (JSDisconnectedException)
         {
-            // The tab disconnected before it could scroll.
+            if (!deliveryLogged)
+                Notifier.LogChatDelivery(evt, selectedNetwork, selectedChannel, added: false, "Tab disconnected");
         }
         catch (Exception exception)
         {
+            if (!deliveryLogged)
+                Notifier.LogChatDelivery(evt, selectedNetwork, selectedChannel, added: false,
+                    $"Handler failed before recording delivery ({exception.GetType().Name})");
+
             if (!_disposed)
                 await DispatchExceptionAsync(exception);
         }

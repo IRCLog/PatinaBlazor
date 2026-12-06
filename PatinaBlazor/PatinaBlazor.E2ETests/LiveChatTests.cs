@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using PatinaBlazor.Services;
 
@@ -26,9 +27,12 @@ public class LiveChatTests(WebAppFixture fixture)
             await Assertions.Expect(tab.Locator(".mirc-input")).ToBeEnabledAsync();
         }
 
-        await PublishAsync(older, network, "visible in both tabs");
+        await PublishAsync(older, network.ToUpperInvariant(), "visible in both tabs", "#LIVE ");
         foreach (var tab in new[] { older, newer })
             await Assertions.Expect(tab.Locator("#chatArea")).ToContainTextAsync("visible in both tabs");
+
+        await PublishAsync(older, network, "hidden on the selected channel", "#other");
+        await PublishAsync(older, network + "-other", "hidden on the selected network");
 
         await newer.Locator(".mirc-input").FillAsync("visible from the web");
         await newer.Locator(".mirc-input").PressAsync("Enter");
@@ -61,14 +65,59 @@ public class LiveChatTests(WebAppFixture fixture)
             await Assertions.Expect(latest.Nth(4)).ToHaveTextAsync("2");
         }
 
+        var received = rows.Filter(new() { HasText = "Chat receive" });
+        var accepted = received.Filter(new() { HasTextRegex = new Regex(Regex.Escape(network.ToUpperInvariant())) }).First;
+        var acceptedCells = accepted.GetByRole(AriaRole.Cell);
+        await Assertions.Expect(acceptedCells.Nth(5)).ToHaveTextAsync(new Regex(@"^[1-9]\d*$"));
+        await Assertions.Expect(acceptedCells.Nth(6)).ToHaveTextAsync("MESSAGE");
+        await Assertions.Expect(acceptedCells.Nth(7)).ToHaveTextAsync($"{network.ToUpperInvariant()} / #LIVE");
+        await Assertions.Expect(acceptedCells.Nth(8)).ToContainTextAsync("Utc");
+        await Assertions.Expect(acceptedCells.Nth(9)).ToHaveTextAsync($"{network} / #live");
+        await Assertions.Expect(acceptedCells.Nth(10)).ToHaveTextAsync("True");
+
+        foreach (var reason in new[] { "Channel does not match selection", "Network does not match selection" })
+        {
+            var rejected = received.Filter(new() { HasText = reason }).First.GetByRole(AriaRole.Cell);
+            await Assertions.Expect(rejected.Nth(10)).ToHaveTextAsync("False");
+        }
+
         await older.GotoAsync(fixture.BaseUrl);
         await PublishAsync(older, network, "visible after older tab leaves");
         await Assertions.Expect(newer.Locator("#chatArea")).ToContainTextAsync("visible after older tab leaves");
+
+        var toggle = stats.Locator(".mud-switch input[type=checkbox]");
+        await Assertions.Expect(toggle).ToBeCheckedAsync();
+        await toggle.UncheckAsync();
+        await Assertions.Expect(toggle).Not.ToBeCheckedAsync();
+
+        await PublishAsync(older, network, "visible with diagnostics off");
+        await Assertions.Expect(newer.Locator("#chatArea")).ToContainTextAsync("visible with diagnostics off");
+
+        // The same process-wide setting is reflected when a new stats circuit opens.
+        await stats.ReloadAsync();
+        await Assertions.Expect(toggle).Not.ToBeCheckedAsync();
+        await Assertions.Expect(refresh).ToBeEnabledAsync();
+
+        var purge = stats.GetByRole(AriaRole.Button, new() { Name = "Purge diagnostics" });
+        var confirmPurge = stats.GetByRole(AriaRole.Button, new() { Name = "Confirm purge" });
+        await purge.ClickAsync();
+        await Assertions.Expect(confirmPurge).ToBeVisibleAsync();
+        await stats.GetByRole(AriaRole.Button, new() { Name = "Cancel", Exact = true }).ClickAsync();
+        await Assertions.Expect(confirmPurge).ToHaveCountAsync(0);
+        await Assertions.Expect(webRow.First).ToBeVisibleAsync();
+
+        await purge.ClickAsync();
+        await confirmPurge.ClickAsync();
+        await Assertions.Expect(stats.GetByText("No IRC diagnostic entries yet.")).ToBeVisibleAsync();
+        await Assertions.Expect(toggle).Not.ToBeCheckedAsync();
+
+        await toggle.CheckAsync();
+        await Assertions.Expect(toggle).ToBeCheckedAsync();
     }
 
-    private static Task PublishAsync(IPage page, string network, string message) =>
+    private static Task PublishAsync(IPage page, string network, string message, string channel = "#live") =>
         page.EvaluateAsync("""
-            ([network, message]) => new Promise((resolve, reject) => {
+            ([network, message, channel]) => new Promise((resolve, reject) => {
                 const separator = String.fromCharCode(30);
                 const url = new URL('/hubs/ircbot?apiKey=e2e-chat-key', location.href);
                 url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -87,7 +136,7 @@ public class LiveChatTests(WebAppFixture fixture)
                                 type: 1,
                                 invocationId: '1',
                                 target: 'LogEvent',
-                                arguments: [{ network, channel: '#live', action: 'MESSAGE', message }]
+                                arguments: [{ network, channel, action: 'MESSAGE', message }]
                             }) + separator);
                         } else if (response.type === 3 || response.error || response.type === 7) {
                             clearTimeout(timeout);
@@ -98,5 +147,5 @@ public class LiveChatTests(WebAppFixture fixture)
                     }
                 };
             })
-            """, new[] { network, message });
+            """, new[] { network, message, channel });
 }

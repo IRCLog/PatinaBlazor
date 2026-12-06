@@ -10,9 +10,35 @@
 <MudPaper Elevation="2" Class="pa-4 mb-6">
     <div class="d-flex justify-space-between align-center">
         <MudText Typo="Typo.h6">IRC Diagnostics</MudText>
-        <MudButton Variant="Variant.Outlined" OnClick="RefreshAsync" Disabled="_loading">Refresh diagnostics</MudButton>
+        <div class="d-flex flex-wrap align-center gap-2">
+            <MudSwitch T="bool" Label="Diagnostic logging" @bind-Value="Notifier.DiagnosticLoggingEnabled" Disabled="_purging" />
+            <MudButton Variant="Variant.Outlined" OnClick="RefreshAsync" Disabled="@(_loading || _purging)">Refresh diagnostics</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="ShowPurgeConfirmation" Disabled="@(_loading || _purging || _confirmPurge)">
+                Purge diagnostics
+            </MudButton>
+        </div>
     </div>
     <MudText>Current process ID @(Environment.ProcessId) · Notifier hash @Notifier.InstanceHash</MudText>
+
+    @if (_confirmPurge)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-3">
+            Permanently delete all IRC diagnostic entries from the SQL log?
+            <div class="d-flex gap-2 mt-2">
+                <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="_purging" OnClick="PurgeAsync">Confirm purge</MudButton>
+                <MudButton Disabled="_purging" OnClick="CancelPurge">Cancel</MudButton>
+            </div>
+        </MudAlert>
+    }
+
+    @if (_purgeFailed)
+    {
+        <MudAlert Severity="Severity.Error">Could not purge the IRC diagnostics.</MudAlert>
+    }
+    else if (_purgedCount is int count)
+    {
+        <MudAlert Severity="Severity.Success">Deleted @count IRC diagnostic entries.</MudAlert>
+    }
 
     @if (_loadFailed)
     {
@@ -36,6 +62,12 @@
                     <th>Process ID</th>
                     <th>Notifier hash</th>
                     <th>Subscribers</th>
+                    <th>Event ID</th>
+                    <th>Action</th>
+                    <th>Event network / channel</th>
+                    <th>Event timestamp / kind</th>
+                    <th>Selected network / channel</th>
+                    <th>Added</th>
                     <th>Reason</th>
                 </tr>
             </thead>
@@ -48,6 +80,12 @@
                         <td>@entry.ProcessId</td>
                         <td>@entry.NotifierHash</td>
                         <td>@entry.SubscriberCount</td>
+                        <td>@entry.EventId</td>
+                        <td>@entry.Action</td>
+                        <td>@FormatPair(entry.Network, entry.Channel)</td>
+                        <td>@FormatPair(entry.EventTimestamp, entry.TimestampKind)</td>
+                        <td>@FormatPair(entry.SelectedNetwork, entry.SelectedChannel)</td>
+                        <td>@entry.Added</td>
                         <td>@entry.Reason</td>
                     </tr>
                 }
@@ -60,6 +98,45 @@
     private IReadOnlyList<DiagnosticEntry> _entries = [];
     private bool _loading;
     private bool _loadFailed;
+    private bool _confirmPurge;
+    private bool _purging;
+    private bool _purgeFailed;
+    private int? _purgedCount;
+
+    private void ShowPurgeConfirmation()
+    {
+        _purgedCount = null;
+        _purgeFailed = false;
+        _confirmPurge = true;
+    }
+
+    private void CancelPurge() => _confirmPurge = false;
+
+    private async Task PurgeAsync()
+    {
+        if (!_confirmPurge || _purging)
+            return;
+
+        _purging = true;
+        _purgeFailed = false;
+        try
+        {
+            await using var db = await ContextFactory.CreateDbContextAsync();
+            _purgedCount = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM [Logs] WHERE [EventCategory] = {IrcChatNotifier.DiagnosticCategory}");
+            _confirmPurge = false;
+            await RefreshAsync();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Failed to purge IRC diagnostics from the SQL log");
+            _purgeFailed = true;
+        }
+        finally
+        {
+            _purging = false;
+        }
+    }
 
     protected override Task OnInitializedAsync() => RefreshAsync();
 
@@ -91,17 +168,25 @@
         }
     }
 
+    private static string? FormatPair(string? first, string? second) =>
+        first is null && second is null ? null : $"{first ?? "—"} / {second ?? "—"}";
+
     private static DiagnosticEntry ParseEntry(DateTime timestamp, string? properties)
     {
         var time = TimeZoneInfo.ConvertTimeFromUtc(timestamp, AppLogEntry.CentralZone);
         try
         {
             var xml = XElement.Parse(properties ?? "<properties />");
-            string? Read(string key) =>
-                xml.Elements("property").FirstOrDefault(element => (string?)element.Attribute("key") == key)?.Value;
+            string? Read(string key)
+            {
+                var value = xml.Elements("property").FirstOrDefault(element => (string?)element.Attribute("key") == key)?.Value;
+                return string.IsNullOrEmpty(value) ? null : value;
+            }
 
             return new DiagnosticEntry(time, Read("Point"), Read("ProcessId"), Read("NotifierHash"),
-                Read("SubscriberCount"), Read("Reason"));
+                Read("SubscriberCount"), Read("Reason"), Read("IrcEventId"), Read("Action"), Read("Network"),
+                Read("Channel"), Read("EventTimestamp"), Read("TimestampKind"), Read("SelectedNetwork"),
+                Read("SelectedChannel"), Read("Added"));
         }
         catch (XmlException)
         {
@@ -110,5 +195,7 @@
     }
 
     private sealed record DiagnosticEntry(DateTime Time, string? Point, string? ProcessId, string? NotifierHash,
-        string? SubscriberCount, string? Reason);
+        string? SubscriberCount, string? Reason, string? EventId = null, string? Action = null, string? Network = null,
+        string? Channel = null, string? EventTimestamp = null, string? TimestampKind = null, string? SelectedNetwork = null,
+        string? SelectedChannel = null, string? Added = null);
 }
