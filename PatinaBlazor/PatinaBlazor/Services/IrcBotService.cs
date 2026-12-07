@@ -135,5 +135,6 @@ public class IrcBotService(IHubContext<IrcBotHub> hubContext)
         return true;
     }
 
-    private static string Key(string network, string channel) => $"{network}\x00{channel}";
+    private static string Key(string network, string channel) =>
+        $"{network.ToLowerInvariant()}\x00{channel.ToLowerInvariant()}";
 }
