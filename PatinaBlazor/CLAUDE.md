@@ -7,7 +7,7 @@ A personal web app with modular, independent features. The name "Patina" reflect
 
 ### Features
 - **Collections / Collectables** — The original and core feature. Allows tracking of antique collections. Still being refined.
-- **Chat (IRC Bridge)** — A mIRC-style chat interface that bridges to IRC networks. A Python IRC bot logs events to the app via REST API; admins can monitor live IRC activity in a retro terminal-style UI.
+- **Chat (IRC Bridge)** — A mIRC-style chat interface that bridges to IRC networks. A Python IRC bot (the IRCLog repo, a Limnoria plugin) logs events over the SignalR hub and receives messages to send; admins can monitor live IRC activity in a retro terminal-style UI.
 - **RV & Boat Storage** — Phase 1 (admin-only) of a storage rental business module: properties with photos, units with dimensions/pricing, and a Storage Admin dashboard with occupancy/revenue charts. See Working Checkpoint below. Customer self-signup and recurring billing are a planned Phase 2, not yet built.
 - **Articles** — a content feature authored by "Article Publisher" or Admin users, with Markdown bodies, per-article audience gating (Public/RegisteredUsers/StorageCustomers), and optional featuring on the Home page. See Working Checkpoint below.
 - *(Additional features are expected to be added over time in a modular way)*
@@ -16,6 +16,11 @@ A personal web app with modular, independent features. The name "Patina" reflect
 - Features should be modular and independent where it makes sense
 - Primarily personal use, but potentially shared with others
 - Prefer building on existing patterns in the codebase rather than introducing new ones
+
+### Related repositories
+These sit next to this one in `~/repos`:
+- **IRCLog**: the bot plugin that is the client of `/hubs/ircbot`.
+- **pi-site**: a LAN-only chat page fed by IRCLog. It does not call this app, but its messages arrive here through `LogEvent` with `user` `name@local.silzell.net`.
 
 ### External Documentation
 - **`/BOT_HUB_INTEGRATION.md`** (repo root) — Integration guide for the Python IRC bot project. Describes how bots connect to the SignalR hub, register channels, log events, and receive commands. **Keep this file up to date whenever the hub API changes** (new hub methods, changes to `IrcEventRequest`, new `ChatAction` values, or changes to the `ReceiveCommand` contract).

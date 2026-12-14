@@ -2,6 +2,20 @@
 
 This document describes how Python IRC bots should connect to and interact with the PatinaBlazor SignalR hub. The hub is the preferred way to send IRC events to the web app and is the transport over which the app will send commands back to bots in the future.
 
+## The bot in use, and the Pi chat page
+
+The hub's client today is the **IRCLog** repository, a Limnoria plugin. It speaks SignalR with `aiohttp`; the `signalrcore` snippets below are generic examples, not its code.
+
+IRCLog also feeds a second chat page on the home network (the **pi-site** repository) through a local database. That page never talks to this app, but its traffic shows up here:
+
+- A message typed on the Pi page is sent to IRC as `<Name@local.silzell.net> message`, then reported with `LogEvent`: `action` `MESSAGE`, `user` `Name@local.silzell.net`, `sender` the bot's nick. The bot does not send this web app a command for it.
+- A command from this app is sent to IRC as `<Name@silzell.net> message`. IRCLog cuts `user` at the first `@`, so an email address used as a username is not posted to IRC. It labels by the route the command took, not by the `source` field.
+- The bot does not report its own IRC messages back, so this app keeps logging what it sends (`Chat.razor`).
+
+Changes to `LogEvent`, `Register`, `Pong`, `ReceiveCommand` or the `BotCommand` fields need a matching change in IRCLog (`plugin.py`, `bridge.py`).
+
+---
+
 > **Note:** The legacy REST endpoint (`POST /api/irc/events`) remains available for bots that have not been updated to use the hub.
 
 ---
